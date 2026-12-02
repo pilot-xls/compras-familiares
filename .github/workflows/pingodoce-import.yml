@@ -1,12 +1,12 @@
-# Importação experimental; só corre por pedido explícito.
+# Importação experimental; retoma automaticamente o cursor em cada execução manual.
 name: Importar Pingo Doce
 on:
   workflow_dispatch:
     inputs:
       offset:
-        description: 'Índice inicial do lote (0, 20, 40...)'
+        description: 'auto para retomar; ou índice explícito para testar sem mudar o cursor'
         required: true
-        default: '0'
+        default: 'auto'
         type: string
 permissions:
   contents: read
@@ -20,9 +20,22 @@ jobs:
     steps:
       # Obtém o código e recolhe um lote de vinte produtos.
       - uses: actions/checkout@v4
-      - name: Recolher e validar preços
+      # Consulta o cursor privado apenas no modo automático.
+      - name: Consultar progresso
+        if: inputs.offset == 'auto'
         env:
-          CATALOG_OFFSET: ${{ inputs.offset }}
+          SUPABASE_URL: https://mnynzutigoaazbvsscjb.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/collection_progress.py read
+      # Um índice manual permite repetir um lote sem alterar o progresso.
+      - name: Selecionar índice manual
+        if: inputs.offset != 'auto'
+        env:
+          OFFSET: ${{ inputs.offset }}
+        run: |
+          [[ "$OFFSET" =~ ^[0-9]+$ ]] || exit 1
+          echo "CATALOG_OFFSET=$OFFSET" >> "$GITHUB_ENV"
+      - name: Recolher e validar preços
         run: python3 scripts/pingodoce_probe.py
       # As credenciais só ficam disponíveis nesta etapa.
       - name: Importar preços validados
@@ -30,7 +43,14 @@ jobs:
           SUPABASE_URL: https://mnynzutigoaazbvsscjb.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python3 scripts/import_pingodoce.py
-      # Conserva os resultados e o índice seguinte para retomar manualmente.
+      # Avança o cursor só quando a recolha e a importação terminam corretamente.
+      - name: Guardar progresso
+        if: inputs.offset == 'auto'
+        env:
+          SUPABASE_URL: https://mnynzutigoaazbvsscjb.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/collection_progress.py save
+      # Conserva os resultados e o índice seguinte para diagnóstico.
       - name: Guardar relatório do lote
         if: always()
         uses: actions/upload-artifact@v4
