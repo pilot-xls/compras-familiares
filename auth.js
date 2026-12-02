@@ -10,7 +10,7 @@ export function setupAuth(client) {
     const screen = document.getElementById('screen');
     if (!screen || screen.querySelector('h1')?.textContent !== 'Família') return;
     if (screen.querySelector('#auth-panel')) return;
-    screen.innerHTML = '<h1>Família</h1><article id="auth-panel"><h2 style="font-size:20px">A tua conta</h2><div id="auth-content"></div><p id="auth-message" role="status" class="muted"></p></article><article><b>Lista de demonstração</b><p class="muted">Os produtos e listas continuam locais. A sincronização familiar ainda não está disponível.</p></article>';
+    screen.innerHTML = '<h1>Família</h1><article id="auth-panel"><h2 style="font-size:20px">A tua conta</h2><div id="auth-content"></div><p id="auth-message" role="status" class="muted"></p></article><article><b>Lista de demonstração</b><p class="muted">Os produtos e preços são fictícios. As listas familiares são guardadas no Supabase quando a migração de sincronização está instalada.</p></article>';
     const box = screen.querySelector('#auth-content');
     const status = screen.querySelector('#auth-message');
     status.textContent = message;
