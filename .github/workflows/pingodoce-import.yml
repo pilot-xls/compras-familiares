@@ -2,6 +2,12 @@
 name: Importar Pingo Doce
 on:
   workflow_dispatch:
+    inputs:
+      offset:
+        description: 'Índice inicial do lote (0, 20, 40...)'
+        required: true
+        default: '0'
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -15,6 +21,8 @@ jobs:
       # Obtém o código e recolhe um lote de vinte produtos.
       - uses: actions/checkout@v4
       - name: Recolher e validar preços
+        env:
+          CATALOG_OFFSET: ${{ inputs.offset }}
         run: python3 scripts/pingodoce_probe.py
       # As credenciais só ficam disponíveis nesta etapa.
       - name: Importar preços validados
@@ -22,3 +30,11 @@ jobs:
           SUPABASE_URL: https://mnynzutigoaazbvsscjb.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python3 scripts/import_pingodoce.py
+      # Conserva os resultados e o índice seguinte para retomar manualmente.
+      - name: Guardar relatório do lote
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pingodoce-import-report
+          path: probe-report.json
+          retention-days: 7
