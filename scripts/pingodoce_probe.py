@@ -168,7 +168,11 @@ def main():
             start = int(offset)
             if start < 0 or start >= len(urls):
                 raise ValueError('Índice fora do catálogo')
-            urls.sort(key=lambda u: (int(re.search(r'-(\d+)\.html
+            urls.sort(key=lambda u: (int(re.search(r'-(\d+)\.html$', u).group(1)), u))
+            sample = urls[start:start+LIMIT]
+            report['offset'] = start
+            report['next_offset'] = start + len(sample)
+        for url in sample:
             try:
                 report["products"].append(extract(url))
             except urllib.error.HTTPError as error:
