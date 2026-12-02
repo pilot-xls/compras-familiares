@@ -3,7 +3,7 @@ export function setupSharedList(client, ui) {
   let user = null, selected = null, channel = null, generation = 0, request = 0, busy = false;
   let choices = [], state = 'A iniciar sessão…';
   // Converte os identificadores locais nos UUIDs fixos dos produtos de teste.
-  const uuid = id => '00000000-0000-4000-8000-' + String(id).padStart(12,'0');
+  const uuid = id => typeof id === 'number' ? '00000000-0000-4000-8000-' + String(id).padStart(12,'0') : id;
   const ids = new Map([1,2,3,4,5].map(id => [uuid(id),id]));
   const show = () => ui.render();
   // Nunca guarda a lista partilhada no armazenamento local.
@@ -15,7 +15,7 @@ export function setupSharedList(client, ui) {
     const {data,error}=await client.from('list_items').select('product_id,quantity,purchased').eq('list_id',id);
     if(g!==generation || r!==request) return;
     if(error){state='Erro de leitura: '+error.message;show();return;}
-    ui.setList(data.filter(x=>ids.has(x.product_id)).map(x=>({id:ids.get(x.product_id),q:x.quantity,d:x.purchased})));
+    ui.setList(data.map(x=>({id:ids.get(x.product_id) ?? x.product_id,q:x.quantity,d:x.purchased})));
     state='Lista partilhada · atualizada '+new Date().toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'});
     show();
   }
@@ -41,7 +41,7 @@ export function setupSharedList(client, ui) {
   }
   // Escreve apenas na lista selecionada; não aplica alterações locais antes da confirmação.
   async function mutate(id,delta,toggle=false) {
-    if(!user||!selected||busy||!ids.has(uuid(id)))return;
+    if(!user||!selected||busy||!(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid(id))))return;
     busy=true;const g=generation, listId=selected;
     try {
       let result;
