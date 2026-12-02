@@ -1,3 +1,4 @@
+import { showFamilies } from './family.js';
 // Apresenta a autenticação sem misturar a conta com os dados locais de demonstração.
 export function setupAuth(client) {
   let session = null;
@@ -21,6 +22,8 @@ export function setupAuth(client) {
       logout.textContent = 'Terminar sessão';
       logout.onclick = () => run(() => client.auth.signOut(), 'Sessão terminada.');
       box.append(logout);
+      // Adia a consulta para fora do callback de autenticação do Supabase.
+      setTimeout(() => { if (box.isConnected && session) showFamilies(client, box); }, 0);
       return;
     }
     box.innerHTML = '<form id="auth-form"><label for="auth-email">E-mail</label><input id="auth-email" type="email" autocomplete="email" required style="margin:6px 0 14px"><label for="auth-password">Palavra-passe</label><input id="auth-password" type="password" autocomplete="current-password" minlength="8" required style="margin:6px 0 14px"><button type="submit">Iniciar sessão</button> <button type="button" id="auth-register">Criar conta</button></form>';
