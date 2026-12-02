@@ -15,8 +15,12 @@ report = json.loads(Path("probe-report.json").read_text(encoding="utf-8"))
 if report["status"] != "completed" or report["errors"]:
     raise SystemExit("Relatório incompleto")
 rows = [p for p in report["products"] if p.get("price_status") == "consistent_package_price" and isinstance(p.get("price"), (int,float)) and p["price"] > 0]
-if not rows or len(rows) > 20:
-    raise SystemExit("Lote vazio ou inválido")
+if len(rows) > 20:
+    raise SystemExit("Lote inválido")
+# Um lote sem preços válidos não deve bloquear todo o catálogo.
+if not rows:
+    print("Nenhum preço validado; preços anteriores preservados.")
+    raise SystemExit(0)
 
 # Envia o lote para a função SQL restrita ao backend.
 headers = {"apikey":key,"Content-Type":"application/json"}
