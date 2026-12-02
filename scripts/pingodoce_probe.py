@@ -195,30 +195,3 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
-, u).group(1)), u))
-            sample = urls[start:start+LIMIT]
-            report['offset'] = start
-            report['next_offset'] = start + len(sample)
-        for url in sample:
-            try:
-                report["products"].append(extract(url))
-            except urllib.error.HTTPError as error:
-                report["errors"].append({"url":url,"error":str(error)})
-                if error.code in (401,403,429,503):
-                    raise RuntimeError("Recolha interrompida por recusa ou limitação do servidor")
-            except Exception as error:
-                report["errors"].append({"url":url,"error":str(error)})
-        report["status"] = "completed" if report["products"] and not report["errors"] else "partial"
-    except Exception as error:
-        report["errors"].append({"error":str(error)})
-    finally:
-        # Conta preços utilizáveis separadamente dos produtos encontrados.
-        report["validated_prices"] = sum(p["price"] is not None for p in report["products"])
-        report["unconfirmed_prices"] = len(report["products"]) - report["validated_prices"]
-        # Guarda apenas resultados locais para análise do teste.
-        Path("probe-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
-        print(json.dumps({"status":report["status"],"discovered":report.get("discovered"),"success":len(report["products"]),"errors":len(report["errors"])},ensure_ascii=False))
-    return 0 if report["status"] == "completed" else 1
-
-if __name__ == "__main__":
-    raise SystemExit(main())
