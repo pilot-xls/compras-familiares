@@ -1,6 +1,6 @@
 // Guarda os recursos para utilização offline.
-const CACHE='compras-v1';
-const ASSETS=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='compras-v2';
+const ASSETS=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./supabase-config.js','./auth.js','./family.js','./shared-list.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
 // Elimina caches antigas.
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('compras-')&&k!==CACHE).map(k=>caches.delete(k))))));
