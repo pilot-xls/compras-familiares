@@ -1,0 +1,24 @@
+# Importação experimental; só corre por pedido explícito.
+name: Importar Pingo Doce
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pingodoce-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      # Obtém o código e recolhe um lote de vinte produtos.
+      - uses: actions/checkout@v4
+      - name: Recolher e validar preços
+        run: python3 scripts/pingodoce_probe.py
+      # As credenciais só ficam disponíveis nesta etapa.
+      - name: Importar preços validados
+        env:
+          SUPABASE_URL: https://mnynzutigoaazbvsscjb.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/import_pingodoce.py
