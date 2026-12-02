@@ -1,6 +1,10 @@
 # Importação experimental; retoma automaticamente o cursor em cada execução manual.
 name: Importar Pingo Doce
 on:
+  # Horários UTC: a etapa de controlo confirma a hora local em Lisboa.
+  schedule:
+    - cron: '0 2,3 * * *'
+    - cron: '20 20 2 12 *'
   workflow_dispatch:
     inputs:
       offset:
@@ -18,41 +22,61 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
+      # Só permite o teste de 2 de dezembro de 2026 e a execução diária à hora local.
+      - name: Validar horário de Lisboa
+        id: clock
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          now = datetime.now(ZoneInfo('Europe/Lisbon'))
+          event = os.environ['EVENT']
+          cron = os.environ['CRON']
+          allowed = event != 'schedule' or (cron == '0 2,3 * * *' and now.hour == 3) or (cron == '20 20 2 12 *' and now.date().isoformat() == '2026-12-02' and now.hour == 20 and now.minute >= 20)
+          print('allowed=' + str(allowed).lower())
+          PY
       # Obtém o código e recolhe um lote de vinte produtos.
       - uses: actions/checkout@v4
+        if: steps.clock.outputs.allowed == 'true'
       # Consulta o cursor privado apenas no modo automático.
       - name: Consultar progresso
-        if: inputs.offset == 'auto'
+        if: steps.clock.outputs.allowed == 'true' && (github.event_name == 'schedule' || inputs.offset == 'auto')
         env:
           SUPABASE_URL: https://mnynzutigoaazbvsscjb.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python3 scripts/collection_progress.py read
       # Um índice manual permite repetir um lote sem alterar o progresso.
       - name: Selecionar índice manual
-        if: inputs.offset != 'auto'
+        if: steps.clock.outputs.allowed == 'true' && github.event_name == 'workflow_dispatch' && inputs.offset != 'auto'
         env:
           OFFSET: ${{ inputs.offset }}
         run: |
           [[ "$OFFSET" =~ ^[0-9]+$ ]] || exit 1
           echo "CATALOG_OFFSET=$OFFSET" >> "$GITHUB_ENV"
       - name: Recolher e validar preços
+        if: steps.clock.outputs.allowed == 'true'
         run: python3 scripts/pingodoce_probe.py
       # As credenciais só ficam disponíveis nesta etapa.
       - name: Importar preços validados
+        if: steps.clock.outputs.allowed == 'true'
         env:
           SUPABASE_URL: https://mnynzutigoaazbvsscjb.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python3 scripts/import_pingodoce.py
       # Avança o cursor só quando a recolha e a importação terminam corretamente.
       - name: Guardar progresso
-        if: inputs.offset == 'auto'
+        if: steps.clock.outputs.allowed == 'true' && (github.event_name == 'schedule' || inputs.offset == 'auto')
         env:
           SUPABASE_URL: https://mnynzutigoaazbvsscjb.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python3 scripts/collection_progress.py save
       # Conserva os resultados e o índice seguinte para diagnóstico.
       - name: Guardar relatório do lote
-        if: always()
+        if: always() && steps.clock.outputs.allowed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: pingodoce-import-report
