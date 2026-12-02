@@ -1,5 +1,6 @@
 """Teste de leitura de páginas públicas; não grava no Supabase."""
 import json
+import os
 import re
 import time
 import urllib.request
@@ -161,6 +162,39 @@ def main():
         report["discovered"] = len(urls)
         # Seleciona uma amostra distribuída pelo catálogo, sem recolha massiva.
         sample = [urls[i*len(urls)//min(LIMIT,len(urls))] for i in range(min(LIMIT,len(urls)))]
+        # Permite selecionar lotes consecutivos mediante um índice explícito.
+        offset = os.environ.get('CATALOG_OFFSET', '')
+        if offset:
+            start = int(offset)
+            if start < 0 or start >= len(urls):
+                raise ValueError('Índice fora do catálogo')
+            urls.sort(key=lambda u: (int(re.search(r'-(\d+)\.html
+            try:
+                report["products"].append(extract(url))
+            except urllib.error.HTTPError as error:
+                report["errors"].append({"url":url,"error":str(error)})
+                if error.code in (401,403,429,503):
+                    raise RuntimeError("Recolha interrompida por recusa ou limitação do servidor")
+            except Exception as error:
+                report["errors"].append({"url":url,"error":str(error)})
+        report["status"] = "completed" if report["products"] and not report["errors"] else "partial"
+    except Exception as error:
+        report["errors"].append({"error":str(error)})
+    finally:
+        # Conta preços utilizáveis separadamente dos produtos encontrados.
+        report["validated_prices"] = sum(p["price"] is not None for p in report["products"])
+        report["unconfirmed_prices"] = len(report["products"]) - report["validated_prices"]
+        # Guarda apenas resultados locais para análise do teste.
+        Path("probe-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+        print(json.dumps({"status":report["status"],"discovered":report.get("discovered"),"success":len(report["products"]),"errors":len(report["errors"])},ensure_ascii=False))
+    return 0 if report["status"] == "completed" else 1
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+, u).group(1)), u))
+            sample = urls[start:start+LIMIT]
+            report['offset'] = start
+            report['next_offset'] = start + len(sample)
         for url in sample:
             try:
                 report["products"].append(extract(url))
