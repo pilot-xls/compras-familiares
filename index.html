@@ -19,6 +19,9 @@ try {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   const client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
   window.supabaseClient = client;
+  // Ativa o formulário de autenticação no separador Família.
+  const { setupAuth } = await import('./auth.js');
+  setupAuth(client);
   // Consulta a sessão local; não comprova acesso às tabelas remotas.
   const { error } = await client.auth.getSession();
   if (error) throw error;
