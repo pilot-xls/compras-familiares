@@ -1,0 +1,24 @@
+# Teste manual, sem agendamento nem credenciais da base de dados.
+name: Teste Pingo Doce
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      # Obtém o código do repositório.
+      - uses: actions/checkout@v4
+      # Executa o extrator limitado a vinte produtos.
+      - name: Testar catálogo e preços
+        run: python3 scripts/pingodoce_probe.py
+      # Guarda o relatório mesmo que o teste encontre erros.
+      - name: Guardar relatório
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pingodoce-probe-report
+          path: probe-report.json
+          retention-days: 7
