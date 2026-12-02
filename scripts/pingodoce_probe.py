@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from html.parser import HTMLParser
 from pathlib import Path
+from decimal import Decimal, InvalidOperation
 
 # Limita a recolha a um pequeno lote e identifica o agente.
 BASE = "https://www.pingodoce.pt"
@@ -98,6 +99,26 @@ def products(obj):
         for value in obj:
             yield from products(value)
 
+# Confirma a coerência entre o preço da embalagem e o preço por unidade.
+# Sem confirmação, preserva a observação mas não a usa para calcular compras.
+def validate_price(raw, unit):
+    price = Decimal(str(raw))
+    if not price.is_finite() or price <= 0:
+        return None, "unconfirmed_zero_or_invalid"
+    match = re.fullmatch(r"\s*(\d+(?:[.,]\d+)?)\s*(kg|g|l|ml|un)\s*\|\s*(\d+(?:[.,]\d+)?)\s*€/\s*(kg|g|l|ml|un)\s*", unit, re.I)
+    if not match:
+        return None, "unconfirmed_unit"
+    qty, source_unit, rate, target_unit = match.groups()
+    scale = {"kg":("mass",Decimal(1000)),"g":("mass",Decimal(1)),"l":("volume",Decimal(1000)),"ml":("volume",Decimal(1)),"un":("count",Decimal(1))}
+    family_a, scale_a = scale[source_unit.lower()]
+    family_b, scale_b = scale[target_unit.lower()]
+    if family_a != family_b:
+        return None, "unconfirmed_unit"
+    expected = Decimal(qty.replace(",", ".")) * scale_a / scale_b * Decimal(rate.replace(",", "."))
+    if abs(expected-price) > Decimal("0.02"):
+        return None, "unconfirmed_price_basis"
+    return float(price), "consistent_package_price"
+
 def extract(url):
     parser = ProductParser()
     parser.feed(read(url).decode("utf-8", errors="replace"))
@@ -113,9 +134,11 @@ def extract(url):
     p = matches[0]
     brand = p.get("brand")
     image = p.get("image")
+    unit = " ".join("".join(parser.unit).split())
+    price, price_status = validate_price(parser.price[0], unit)
     return {"sku":sku,"name":p.get("name"),"brand":brand.get("name") if isinstance(brand,dict) else brand,
             "image_url":image[0] if isinstance(image,list) and image else image,
-            "unit":" ".join("".join(parser.unit).split()),"price":float(parser.price[0]),
+            "unit":unit,"observed_price":float(parser.price[0]),"price":price,"price_status":price_status,
             "currency":"EUR","source_url":url,"checked_at":datetime.now(timezone.utc).isoformat()}
 
 def main():
@@ -151,6 +174,9 @@ def main():
     except Exception as error:
         report["errors"].append({"error":str(error)})
     finally:
+        # Conta preços utilizáveis separadamente dos produtos encontrados.
+        report["validated_prices"] = sum(p["price"] is not None for p in report["products"])
+        report["unconfirmed_prices"] = len(report["products"]) - report["validated_prices"]
         # Guarda apenas resultados locais para análise do teste.
         Path("probe-report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
         print(json.dumps({"status":report["status"],"discovered":report.get("discovered"),"success":len(report["products"]),"errors":len(report["errors"])},ensure_ascii=False))
