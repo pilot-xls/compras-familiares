@@ -14,7 +14,7 @@ export function setupSharedList(client, ui) {
     const g=generation, r=++request, id=selected;
     const {data,error}=await client.from('list_items').select('product_id,quantity,purchased').eq('list_id',id);
     if(g!==generation || r!==request) return;
-    if(error){state='Não foi possível atualizar a lista.';show();return;}
+    if(error){state='Erro de leitura: '+error.message;show();return;}
     ui.setList(data.filter(x=>ids.has(x.product_id)).map(x=>({id:ids.get(x.product_id),q:x.quantity,d:x.purchased})));
     state='Lista partilhada · atualizada '+new Date().toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'});
     show();
@@ -34,9 +34,9 @@ export function setupSharedList(client, ui) {
     const g=generation;
     const {data,error}=await client.from('shopping_lists').select('id,name,families(name)').order('id');
     if(g!==generation)return;
-    if(error){state='Não foi possível consultar listas. Confirma a migração SQL.';show();return;}
+    if(error){state='Erro ao consultar listas: '+error.message;show();return;}
     choices=data;
-    if(!choices.length){state='Cria ou adere a uma família no separador Família.';show();return;}
+    if(!choices.length){clear();state='Cria ou adere a uma família no separador Família.';show();return;}
     if(!choices.some(x=>x.id===selected))await select(choices[0].id);else show();
   }
   // Escreve apenas na lista selecionada; não aplica alterações locais antes da confirmação.
@@ -52,7 +52,7 @@ export function setupSharedList(client, ui) {
       if(g!==generation)return;
       if(result.error)throw result.error;
       await load();
-    }catch{if(g===generation){state='Alteração não confirmada. Tenta novamente.';show();}}
+    }catch(error){if(g===generation){state='Erro ao guardar: '+(error.message||'Sem ligação');show();}}
     finally{busy=false;}
   }
   // Apresenta o seletor e o estado de sincronização sem inserir HTML externo.
@@ -60,13 +60,13 @@ export function setupSharedList(client, ui) {
     const screen=document.getElementById('screen');
     if(!screen||!['Lista de compras','Pesquisar','Comparar preços'].includes(screen.querySelector('h1')?.textContent))return;
     const panel=document.createElement('article');
-    const status=document.createElement('small');status.textContent=state;panel.append(status);
+    const status=document.createElement('small');status.textContent=state+(selected?' · ID '+selected.slice(-8):'');panel.append(status);
     if(choices.length){
       const picker=document.createElement('select');picker.setAttribute('aria-label','Lista familiar');picker.style.cssText='display:block;width:100%;margin-top:8px;padding:8px';
       for(const row of choices){const option=document.createElement('option');option.value=row.id;option.textContent=(row.families?.name||'Família')+' · '+row.name;option.selected=row.id===selected;picker.append(option);}
       picker.onchange=()=>select(picker.value).catch(()=>{});panel.append(picker);
     }
-    const refresh=document.createElement('button');refresh.textContent='Atualizar';refresh.style.marginTop='8px';refresh.onclick=()=>discover().then(load).catch(()=>{});panel.append(refresh);
+    const refresh=document.createElement('button');refresh.textContent='Atualizar';refresh.style.marginTop='8px';refresh.onclick=async()=>{state='A consultar servidor…';show();try{await discover();await load();}catch(error){state='Erro de atualização: '+error.message;show();}};panel.append(refresh);
     screen.querySelector('h1').after(panel);
     if(!selected)screen.querySelectorAll('button[onclick^="add("],button[onclick^="change("],input[type="checkbox"]').forEach(b=>b.disabled=true);
   }
