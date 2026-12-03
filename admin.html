@@ -1,0 +1,43 @@
+<!doctype html><html lang="pt-PT"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gestor de catálogo</title><style>
+*{box-sizing:border-box}body{background:#f2f4f2;color:#25382b;font:16px system-ui;margin:0}main{max-width:740px;margin:auto;padding:24px}article{background:white;border:1px solid #dfe7df;border-radius:18px;padding:20px;margin:12px 0}button,input,select{font:inherit;padding:12px;border:1px solid #dbe5dc;border-radius:10px;margin:4px}button{background:#dce9de;color:#28573b;cursor:pointer}button:disabled{opacity:.5}progress{width:100%;accent-color:#61876a}small{color:#65736a}.metrics{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.metrics div{background:#f5f7f3;padding:14px;border-radius:12px}.metrics b{display:block;font-size:26px}input[type=email],input[type=password]{width:100%}#message{white-space:pre-wrap}
+</style><main><small>COMPRAS FAMILIARES · ADMINISTRAÇÃO</small><h1>Gestor de catálogo</h1><article id="login"><h2>Autenticação</h2><input id="email" type="email" placeholder="Email"><input id="password" type="password" placeholder="Palavra-passe"><button id="signin">Entrar</button></article><section id="panel" hidden><article><small>Pingo Doce · Varrimento inicial</small><h2 id="state">—</h2><div class="metrics"><div>Total<b id="total">—</b></div><div>Completos<b id="done">—</b></div><div>Pendentes<b id="pending">—</b></div><div>Por rever<b id="review">—</b></div></div><p><progress id="progress" max="100" value="0"></progress></p><small id="percent"></small></article><article><h2>Controlos</h2><label>Horas da sessão <select id="hours"><option>1</option><option>4</option><option>8</option><option>24</option><option>30</option></select></label><label>Intervalo autorizado (s) <input id="delay" type="number" min="5" max="3600" value="5"></label><p><label><input id="permission" type="checkbox">Confirmei autorização para o varrimento integral e esta frequência.</label></p><button id="start">Iniciar / Retomar</button><button id="pause">Pausar</button><button id="stop">Parar</button><button id="logout">Sair</button><p><small>Os produtos concluídos são gravados individualmente. Uma pausa pode demorar até terminar o pedido em curso.</small></p></article></section><article id="message" aria-live="polite">A iniciar…</article></main><script type="module">
+// Usa exclusivamente a chave pública; a sessão é validada pelo backend.
+import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from './supabase-config.js';
+import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+const client=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+const el=id=>document.getElementById(id);
+const msg=s=>el('message').textContent=s;
+let busy=false;
+async function refresh(){
+ const {data:{session}}=await client.auth.getSession();
+ el('login').hidden=!!session;el('panel').hidden=true;
+ if(!session){msg('Inicia sessão com a conta de administrador.');return;}
+ const {data,error}=await client.rpc('catalog_admin_status');
+ if(error){msg('Acesso reservado ou migração por executar.');el('login').hidden=true;el('logout').hidden=false;return;}
+ el('panel').hidden=false;
+ for(const k of ['total','done','pending','review'])el(k).textContent=Number(data[k]).toLocaleString('pt-PT');
+ el('state').textContent=({running:'Em execução',paused:'Pausado',stopped:'Parado',completed:'Concluído',error:'Interrompido'})[data.state]||data.state;
+ const pct=100*(data.done+data.review)/Math.max(1,data.total);
+ el('progress').value=pct;el('percent').textContent=pct.toFixed(2)+'% processado';
+ el('start').disabled=busy||data.state==='running'||data.pending===0;
+ el('pause').disabled=busy||data.state!=='running';el('stop').disabled=busy||!['running','paused'].includes(data.state);
+ if(!busy)msg(data.message||'Pronto.');
+}
+el('signin').onclick=async()=>{const {error}=await client.auth.signInWithPassword({email:el('email').value,password:el('password').value});el('password').value='';if(error)msg(error.message);else await refresh();};
+el('logout').onclick=async()=>{await client.auth.signOut();await refresh();};
+async function command(action){
+ if(busy)return;busy=true;
+ try{
+  if(action==='start'){
+   if(!el('permission').checked)throw Error('Confirma a autorização antes de iniciar.');
+   const {data:{session}}=await client.auth.getSession();
+   const r=await fetch('https://compras-agendamento.rptr05.workers.dev/catalog/start',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({hours:Number(el('hours').value),delay:Number(el('delay').value),authorized:true})});
+   const data=await r.json();if(!r.ok)throw Error(data.error||'Pedido recusado');
+  }else{const {error}=await client.rpc('catalog_admin_command',{p_action:action});if(error)throw error;}
+  msg('Comando aceite.');
+ }catch(e){msg(e.message);return;}finally{busy=false;}
+ await refresh();
+}
+el('start').onclick=()=>command('start');el('pause').onclick=()=>command('paused');el('stop').onclick=()=>command('stopped');
+await refresh();setInterval(()=>{if(!busy)refresh().catch(()=>msg('Ligação indisponível.'));},15000);
+</script></html>
