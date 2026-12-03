@@ -16,7 +16,8 @@ const totalText=t=>t.missing?euro(t.value)+' (parcial)':euro(t.value);
 function picture(p){let ok=false;try{const u=new URL(p.image);ok=u.protocol==='https:'&&u.hostname==='static.pingodoce.pt';}catch{}return ok?'<img loading="lazy" alt="" style="width:60px;height:60px;object-fit:contain" src="'+esc(p.image)+'">':'<span class="emoji">'+esc(p.e||'□')+'</span>';}
 // Atualiza os preços sequencialmente, mantendo o progresso visível durante a sincronização.
 let priceJob=null;
-function pricePanel(){if(!priceJob)return '';const j=priceJob;return '<article aria-live="polite"><b>'+esc(j.running?'A atualizar preços…':'Atualização concluída')+'</b><progress style="width:100%" value="'+j.done+'" max="'+j.total+'"></progress><small>'+j.done+' de '+j.total+' processados · '+j.ok+' atualizados · '+j.fail+' não atualizados</small><br><small>'+esc(j.message||'')+'</small>'+(j.errors||[]).map(e=>'<p class="muted">'+esc(e)+'</p>').join('')+'</article>';}
+// Distingue preços verificados, consultas recentes e erros efetivos.
+function pricePanel(){if(!priceJob)return '';const j=priceJob;return '<article aria-live="polite"><b>'+esc(j.running?'A atualizar preços…':'Atualização concluída')+'</b><progress style="width:100%" value="'+j.done+'" max="'+j.total+'"></progress><small>'+j.done+' de '+j.total+' processados · '+j.ok+' atualizados · '+j.recent+' recentes · '+j.fail+' erros</small>'+(j.results||[]).map(e=>'<p class="muted" style="margin:8px 0;color:'+(e.status==='error'?'#9b3939':e.status==='recent'?'#65736a':'#365c40')+'">'+esc((e.status==='updated'?'✓ ':e.status==='recent'?'◷ ':'! ')+e.name+' — '+e.message)+'</p>').join('')+'</article>';}
 function priceButton(id){return typeof id==='string'?'<button aria-label="Atualizar preço" title="Atualizar preço" '+(priceJob?.running?'disabled':'')+' onclick="refreshPrices(['+arg(id)+'])">↻</button>':'';}
 async function refreshPrices(ids){
  if(priceJob?.running)return;
@@ -24,19 +25,27 @@ async function refreshPrices(ids){
  ids=[...new Set(ids.filter(id=>typeof id==='string'))];if(!ids.length)return;
  const {data}=await client.auth.getSession();const session=data.session;if(!session){alert('Inicia sessão para atualizar preços.');return;}
  if(priceJob?.running)return;
- const j=priceJob={running:true,total:ids.length,done:0,ok:0,fail:0,message:'',errors:[]};render();
+ const j=priceJob={running:true,total:ids.length,done:0,ok:0,recent:0,fail:0,results:[]};render();
  // Envia apenas UUIDs e a sessão do utilizador, nunca credenciais privadas.
  for(const id of ids){
    if(priceJob!==j)break;
    try{
      const response=await fetch('https://compras-precos-api.rptr05.workers.dev/refresh',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({product_id:id})});
      const result=await response.json();
-     if(!response.ok||!Number.isFinite(result.price)||result.price<=0)throw Error(({cooldown:'Produto consultado recentemente.',busy:'Serviço ocupado.',daily_limit:'Limite diário atingido.'})[result.error]||result.error||'Preço não confirmado');
+     // A limitação de cinco minutos não representa uma falha de recolha.
+     if(priceJob!==j)break;
+     if(response.status===429&&result.error==='cooldown'){
+       j.recent++;j.results.push({status:'recent',name:get(id).n,message:'Consulta recente; mantém o último preço disponível.'});
+       // Consulta o catálogo para recuperar uma eventual atualização de outro dispositivo.
+       try{const {data,error}=await client.from('products').select(catalogFields).eq('id',id).single();if(!error&&data&&priceJob===j){const fresh=convertProduct(data);for(const p of [...products,...searchRows])if(p.id===id&&Number.isFinite(fresh.p[0])){p.p[0]=fresh.p[0];p.checked=fresh.checked;}}}catch{}
+     }else{
+     if(!response.ok||!Number.isFinite(result.price)||result.price<=0)throw Error(({busy:'Serviço ocupado.',daily_limit:'Limite diário atingido.'})[result.error]||result.error||'Preço não confirmado');
      if(priceJob!==j)break;
      // Atualiza a interface após confirmação do servidor; outros dispositivos consultam o Supabase.
      for(const p of [...products,...searchRows])if(p.id===id){p.p[0]=result.price;p.checked=result.checked_at;}
-     j.ok++;j.message='';
-   }catch(error){j.fail++;j.message=error.message||'Falha de comunicação';j.errors.push(get(id).n+': '+j.message);}
+     j.ok++;j.results.push({status:'updated',name:get(id).n,message:'Preço atualizado: '+euro(result.price)});
+     }
+   }catch(error){j.fail++;j.results.push({status:'error',name:get(id).n,message:error.message||'Falha de comunicação'});}
    j.done++;if(priceJob===j)render();
    // Mantém um intervalo conservador entre pedidos.
    if(j.done<j.total)await new Promise(resolve=>setTimeout(resolve,3200));
