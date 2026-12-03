@@ -14,11 +14,40 @@ const total=fn=>{let value=0,missing=0;for(const l of list){const p=get(l.id),v=
 const totalText=t=>t.missing?euro(t.value)+' (parcial)':euro(t.value);
 // Só utiliza fotografias HTTPS da origem conhecida e escapa todo o texto externo.
 function picture(p){let ok=false;try{const u=new URL(p.image);ok=u.protocol==='https:'&&u.hostname==='static.pingodoce.pt';}catch{}return ok?'<img loading="lazy" alt="" style="width:60px;height:60px;object-fit:contain" src="'+esc(p.image)+'">':'<span class="emoji">'+esc(p.e||'□')+'</span>';}
+// Atualiza os preços sequencialmente, mantendo o progresso visível durante a sincronização.
+let priceJob=null;
+function pricePanel(){if(!priceJob)return '';const j=priceJob;return '<article aria-live="polite"><b>'+esc(j.running?'A atualizar preços…':'Atualização concluída')+'</b><progress style="width:100%" value="'+j.done+'" max="'+j.total+'"></progress><small>'+j.done+' de '+j.total+' processados · '+j.ok+' atualizados · '+j.fail+' não atualizados</small><br><small>'+esc(j.message||'')+'</small></article>';}
+function priceButton(id){return typeof id==='string'?'<button aria-label="Atualizar preço" title="Atualizar preço" '+(priceJob?.running?'disabled':'')+' onclick="refreshPrices(['+arg(id)+'])">↻</button>':'';}
+async function refreshPrices(ids){
+ if(priceJob?.running)return;
+ const client=window.supabaseClient;if(!client)return;
+ ids=[...new Set(ids.filter(id=>typeof id==='string'))];if(!ids.length)return;
+ const {data}=await client.auth.getSession();const session=data.session;if(!session){alert('Inicia sessão para atualizar preços.');return;}
+ if(priceJob?.running)return;
+ const j=priceJob={running:true,total:ids.length,done:0,ok:0,fail:0,message:''};render();
+ // Envia apenas UUIDs e a sessão do utilizador, nunca credenciais privadas.
+ for(const id of ids){
+   if(priceJob!==j)break;
+   try{
+     const response=await fetch('https://compras-precos-api.rptr05.workers.dev/refresh',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify({product_id:id})});
+     const result=await response.json();
+     if(!response.ok||!Number.isFinite(result.price)||result.price<=0)throw Error(({cooldown:'Produto consultado recentemente.',busy:'Serviço ocupado.',daily_limit:'Limite diário atingido.'})[result.error]||result.error||'Preço não confirmado');
+     if(priceJob!==j)break;
+     // Atualiza a interface após confirmação do servidor; outros dispositivos consultam o Supabase.
+     for(const p of [...products,...searchRows])if(p.id===id){p.p[0]=result.price;p.checked=result.checked_at;}
+     j.ok++;j.message='';
+   }catch(error){j.fail++;j.message=error.message||'Falha de comunicação';}
+   j.done++;if(priceJob===j)render();
+   // Mantém um intervalo conservador entre pedidos.
+   if(j.done<j.total)await new Promise(resolve=>setTimeout(resolve,3200));
+ }
+ if(priceJob===j){j.running=false;render();}
+}
 function add(id){shared?.mutate(id,1)}function change(id,v){shared?.mutate(id,v)}function tick(id){shared?.mutate(id,0,true)}
 function go(i){page=i;render();if(i===0)shared?.discover().catch(()=>{});if(i===1&&window.supabaseClient){searchPage=0;refreshCatalog(window.supabaseClient);}}
-function results(){const el=document.getElementById('results');if(!el)return;el.innerHTML=searchRows.filter(p=>filter===-1||Number.isFinite(p.p[filter])).map(p=>'<article class="line">'+picture(p)+'<div><b>'+esc(p.n)+'</b><br><small>'+esc([p.brand,p.s].filter(Boolean).join(' · '))+'</small><br>'+shops.map((s,i)=>(filter===-1||filter===i)&&Number.isFinite(p.p[i])?'<small>'+esc(s)+': <b>'+euro(p.p[i])+'</b></small>':'').filter(Boolean).join('<br>')+'<br><small>'+esc(p.checked?'Verificado: '+new Date(p.checked).toLocaleString('pt-PT')+' · localização não confirmada':'Sem preço confirmado')+'</small></div><button onclick="add('+arg(p.id)+')" aria-label="Adicionar produto">＋</button></article>').join('')||'<p>Sem resultados.</p>';if(searchMore)el.insertAdjacentHTML('beforeend','<button onclick="searchPage++;refreshCatalog(window.supabaseClient,true)">Mais resultados</button>');shared?.applyControls?.();}
-function render(){const el=document.getElementById('screen'),min=total(minPrice),real=list.filter(l=>!get(l.id).demo),demoCount=list.length-real.length; if(page===0)el.innerHTML='<h1>Lista de compras</h1><article class="hero"><small>Valor estimado · inclui preços fictícios se existirem produtos de demonstração</small><div class="total">'+totalText(min)+'</div><small>'+list.filter(l=>l.d).length+' de '+list.length+' produtos comprados'+(min.missing?' · '+min.missing+' sem preço':'')+'</small></article><button onclick="go(1)">＋ Adicionar produtos</button>'+list.map(l=>{const p=get(l.id),v=minPrice(p);return '<article class="line"><input type="checkbox" aria-label="Comprado" '+(l.d?'checked':'')+' onchange="tick('+arg(l.id)+')">'+picture(p)+'<div><b class="'+(l.d?'done':'')+'">'+esc(p.n)+'</b><br><small>'+esc(p.s)+' · '+euro(v)+(p.demo?' · demonstração':'')+'</small><br><button onclick="change('+arg(l.id)+',-1)">−</button> '+l.q+' <button onclick="change('+arg(l.id)+',1)">＋</button></div><span class="price">'+euro(v===null?null:l.q*v)+'</span></article>';}).join('');
-if(page===1){el.innerHTML='<h1>Pesquisar</h1><input id="search" placeholder="Pesquisar produto ou marca…" oninput="query=this.value;searchPage=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>refreshCatalog(window.supabaseClient),350)"><div class="filters"><button class="'+(filter===-1?'selected':'')+'" onclick="filter=-1;render()">Todos</button><button class="'+(filter===0?'selected':'')+'" onclick="filter=0;render()">Pingo Doce</button></div><small>'+esc(catalogState)+'</small><div id="results"></div>';document.getElementById('search').value=query;results();}
+function results(){const el=document.getElementById('results');if(!el)return;el.innerHTML=searchRows.filter(p=>filter===-1||Number.isFinite(p.p[filter])).map(p=>'<article class="line">'+picture(p)+'<div><b>'+esc(p.n)+'</b><br><small>'+esc([p.brand,p.s].filter(Boolean).join(' · '))+'</small><br>'+shops.map((s,i)=>(filter===-1||filter===i)&&Number.isFinite(p.p[i])?'<small>'+esc(s)+': <b>'+euro(p.p[i])+'</b></small>':'').filter(Boolean).join('<br>')+'<br><small>'+esc(p.checked?'Verificado: '+new Date(p.checked).toLocaleString('pt-PT')+' · localização não confirmada':'Sem preço confirmado')+'</small></div><button onclick="add('+arg(p.id)+')" aria-label="Adicionar produto">＋</button>'+priceButton(p.id)+'</article>').join('')||'<p>Sem resultados.</p>';if(searchMore)el.insertAdjacentHTML('beforeend','<button onclick="searchPage++;refreshCatalog(window.supabaseClient,true)">Mais resultados</button>');shared?.applyControls?.();}
+function render(){const el=document.getElementById('screen'),min=total(minPrice),real=list.filter(l=>!get(l.id).demo),demoCount=list.length-real.length; if(page===0)el.innerHTML='<h1>Lista de compras</h1><article class="hero"><small>Valor estimado · inclui preços fictícios se existirem produtos de demonstração</small><div class="total">'+totalText(min)+'</div><small>'+list.filter(l=>l.d).length+' de '+list.length+' produtos comprados'+(min.missing?' · '+min.missing+' sem preço':'')+'</small></article><button onclick="go(1)">＋ Adicionar produtos</button> <button '+(priceJob?.running||!list.some(l=>typeof l.id==='string')?'disabled':'')+' onclick="refreshPrices(list.map(l=>l.id))">↻ Atualizar preços</button>'+pricePanel()+list.map(l=>{const p=get(l.id),v=minPrice(p);return '<article class="line"><input type="checkbox" aria-label="Comprado" '+(l.d?'checked':'')+' onchange="tick('+arg(l.id)+')">'+picture(p)+'<div><b class="'+(l.d?'done':'')+'">'+esc(p.n)+'</b><br><small>'+esc(p.s)+' · '+euro(v)+(p.demo?' · demonstração':'')+'</small><br><button onclick="change('+arg(l.id)+',-1)">−</button> '+l.q+' <button onclick="change('+arg(l.id)+',1)">＋</button></div><span class="price">'+euro(v===null?null:l.q*v)+'</span>'+priceButton(l.id)+'</article>';}).join('');
+if(page===1){el.innerHTML='<h1>Pesquisar</h1><input id="search" placeholder="Pesquisar produto ou marca…" oninput="query=this.value;searchPage=0;clearTimeout(searchTimer);searchTimer=setTimeout(()=>refreshCatalog(window.supabaseClient),350)"><div class="filters"><button class="'+(filter===-1?'selected':'')+'" onclick="filter=-1;render()">Todos</button><button class="'+(filter===0?'selected':'')+'" onclick="filter=0;render()">Pingo Doce</button></div><small>'+esc(catalogState)+'</small>'+pricePanel()+'<div id="results"></div>';document.getElementById('search').value=query;results();}
 if(page===2)el.innerHTML='<h1>Comparar preços</h1><small>Comparação real ainda indisponível: apenas Pingo Doce integrado.</small>'+shops.slice(0,1).map(s=>{const t=total(p=>p.demo?null:p.p[0]);return '<article><b>'+s+'</b><p>'+totalText(t)+'</p><small>'+t.missing+' produtos sem oferta real nesta loja.</small></article>';}).join('')+(demoCount?'<p class="muted">Os produtos de demonstração não entram na comparação real.</p>':'');
 if(page===3)el.innerHTML='<h1>Família</h1>';
 document.getElementById('nav').innerHTML=['Lista','Pesquisar','Comparar','Família'].map((n,i)=>'<button class="'+(i===page?'active':'')+'" onclick="go('+i+')"><span>'+['☷','⌕','▥','♧'][i]+'</span>'+n+'</button>').join('');shared?.decorate();}
@@ -57,7 +86,7 @@ try {
   shared = setupSharedList(client,{render,getList:()=>list,setList:items=>{list=items;hydrateList(client,items);}});
   render();
   // Atualiza o catálogo após autenticação, fora do callback Supabase.
-  client.auth.onAuthStateChange((_event,session)=>{if(!session){catalogGeneration++;listGeneration++;searchRows=[];searchMore=false;searchPage=0;products=products.filter(p=>p.demo);catalogState='Inicia sessão para consultar o catálogo real.';render();}else setTimeout(()=>refreshCatalog(client),0);});
+  client.auth.onAuthStateChange((_event,session)=>{if(!session){priceJob=null;catalogGeneration++;listGeneration++;searchRows=[];searchMore=false;searchPage=0;products=products.filter(p=>p.demo);catalogState='Inicia sessão para consultar o catálogo real.';render();}else setTimeout(()=>refreshCatalog(client),0);});
   await refreshCatalog(client);
   // Consulta a sessão local; não comprova acesso às tabelas remotas.
   const { error } = await client.auth.getSession();
