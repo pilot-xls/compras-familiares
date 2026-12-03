@@ -1,0 +1,20 @@
+name: Descobrir catálogo Pingo Doce
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pingodoce-import
+  cancel-in-progress: false
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Obtém o código e importa apenas referências públicas.
+      - uses: actions/checkout@v4
+      - name: Importar referências dos sitemaps
+        env:
+          SUPABASE_URL: https://mnynzutigoaazbvsscjb.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/discover_pingodoce.py
