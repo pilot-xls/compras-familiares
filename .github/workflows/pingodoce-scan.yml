@@ -1,0 +1,74 @@
+name: Varrimento inicial Pingo Doce
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pingodoce-import
+  cancel-in-progress: false
+jobs:
+  lote1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      # Cada tarefa recupera o estado persistente antes de recolher.
+      - uses: actions/checkout@v4
+      - name: Processar catálogo
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/catalog_scan.py
+  lote2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    needs: lote1
+    steps:
+      # Cada tarefa recupera o estado persistente antes de recolher.
+      - uses: actions/checkout@v4
+      - name: Processar catálogo
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/catalog_scan.py
+  lote3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    needs: lote2
+    steps:
+      # Cada tarefa recupera o estado persistente antes de recolher.
+      - uses: actions/checkout@v4
+      - name: Processar catálogo
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/catalog_scan.py
+  lote4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    needs: lote3
+    steps:
+      # Cada tarefa recupera o estado persistente antes de recolher.
+      - uses: actions/checkout@v4
+      - name: Processar catálogo
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/catalog_scan.py
+  lote5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    needs: lote4
+    steps:
+      # Cada tarefa recupera o estado persistente antes de recolher.
+      - uses: actions/checkout@v4
+      - name: Processar catálogo
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/catalog_scan.py
+  lote6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    needs: lote5
+    steps:
+      # Cada tarefa recupera o estado persistente antes de recolher.
+      - uses: actions/checkout@v4
+      - name: Processar catálogo
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/catalog_scan.py
