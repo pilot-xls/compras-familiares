@@ -72,11 +72,12 @@ export default {
       // Reserva um pedido de recolha com limitação centralizada na base de dados.
       const reservation=await db(env,"rpc/reserve_price_refresh",{p_user:user.id,p_product:id});
       if(reservation!=="ok")return reply(reservation==="forbidden"?403:reservation==="unsupported"?404:429,{error:reservation});
-      const rows=await db(env,"products?id=eq."+id+"&select=id,source_key,offers(source_url,region,stores(name))");
+      const rows=await db(env,"products?id=eq."+id+"&select=id,source_key,catalog_url,offers(source_url,region,stores(name))");
       const row=rows[0],sku=row?.source_key?.match(/^pingodoce:(\d+)$/)?.[1];
       const offer=row?.offers?.find(o=>o.stores?.name==="Pingo Doce"&&o.region==="online-localizacao-nao-confirmada");
-      if(!sku||!offer?.source_url)return reply(404,{error:"Origem não encontrada"});
-      const url=new URL(offer.source_url);
+      const source=offer?.source_url||row?.catalog_url;
+      if(!sku||!source)return reply(404,{error:"Origem não encontrada"});
+      const url=new URL(source);
       if(url.origin!=="https://"+HOST||url.search||url.hash||url.username||url.password||!url.pathname.startsWith("/home/produtos/")||!url.pathname.endsWith("-"+sku+".html"))return reply(422,{error:"Origem inválida"});
       if(!await allowedByRobots(url))return reply(403,{error:"Recolha não permitida"});
       // Consulta exclusivamente a página pública conhecida. Não tenta contornar recusas.
